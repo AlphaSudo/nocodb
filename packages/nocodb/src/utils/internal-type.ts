@@ -78,6 +78,13 @@ export type InternalPOSTResponseType = Promise<
   | Hook
   | Extension
   | { added: boolean; reaction: any }
+  | {
+      isShared: boolean;
+      token?: string;
+      viewUuid?: string;
+      viewId?: string;
+      rowId?: string;
+    }
 >;
 
 export const INTERNAL_API_MODULE_PROVIDER_KEY = 'INTERNAL_API_MODULE';
