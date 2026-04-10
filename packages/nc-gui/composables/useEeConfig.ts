@@ -251,6 +251,9 @@ export const useEeConfig = createSharedComposable(() => {
 
   const showUpgradeToUseDateDependency = (..._args: any[]) => {}
 
+  const blockMfa = computed(() => true)
+  const showUpgradeToUseMfa = (..._args: any[]) => {}
+
   const isEEFeatureBlocked = computed(() => true)
 
   const showEEFeatures = computed(() => false)
@@ -400,5 +403,7 @@ export const useEeConfig = createSharedComposable(() => {
     showUpgradeToUseSSO,
     blockScim,
     showUpgradeToUseScim,
+    blockMfa,
+    showUpgradeToUseMfa,
   }
 })
