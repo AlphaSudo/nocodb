@@ -51,8 +51,8 @@ import { dataWrapper } from '~/helpers/dbHelpers';
 import { isEE } from '~/utils';
 import { NcCache } from '~/decorators/nc-cache.decorator';
 import {
-  modelOrViewXcCondition,
   modelOrViewNotDeletedXcCondition,
+  modelOrViewXcCondition,
 } from '~/utils/trashUtils';
 
 const logger = new Logger('Model');

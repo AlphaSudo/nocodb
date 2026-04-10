@@ -6,6 +6,7 @@ import {
   generateUniqueCopyName,
   PlanLimitTypes,
 } from 'nocodb-sdk';
+import { isLinksOrLTAR } from 'nocodb-sdk';
 import type { OnModuleInit } from '@nestjs/common';
 import type { BaseTrashType, UserType } from 'nocodb-sdk';
 import type { NcContext, NcRequest } from '~/interface/config';
@@ -31,13 +32,12 @@ import { TablesService } from '~/services/tables.service';
 import Base from '~/models/Base';
 import Column from '~/models/Column';
 import {
-  cascadeLinksOnTrash,
   cascadeLinkFieldOnTrash,
-  restoreCascadedLinks,
+  cascadeLinksOnTrash,
   cleanupCascadedLinksOnPermanentDelete,
+  restoreCascadedLinks,
 } from '~/services/base-trash-link-cascade';
 import { CacheDelDirection, CacheScope, MetaTable } from '~/utils/globals';
-import { isLinksOrLTAR } from 'nocodb-sdk';
 import { JobTypes } from '~/interface/Jobs';
 
 interface TrashableResourceConfig<T = any, P = any> {
@@ -257,11 +257,7 @@ export class BaseTrashService implements OnModuleInit {
       await Model.softDelete(context, table.id, true, ncMeta);
 
       // Link cascade: soft-delete reverse link columns in OTHER tables + create placeholders
-      const relatedItems = await cascadeLinksOnTrash(
-        context,
-        table.id,
-        ncMeta,
-      );
+      const relatedItems = await cascadeLinksOnTrash(context, table.id, ncMeta);
 
       await BaseTrash.insert(
         context,
@@ -286,6 +282,14 @@ export class BaseTrashService implements OnModuleInit {
       this.logger.error(e.message, e.stack);
       throw e;
     }
+
+    NocoSocket.broadcastEvent(context, {
+      event: EventType.META_EVENT,
+      payload: {
+        action: 'table_delete',
+        payload: table,
+      },
+    } as Parameters<typeof NocoSocket.broadcastEvent>[1]);
 
     return true;
   }
@@ -321,6 +325,15 @@ export class BaseTrashService implements OnModuleInit {
       req: param.req,
     });
 
+    // Broadcast realtime — use table_create since the table is back
+    NocoSocket.broadcastEvent(context, {
+      event: EventType.META_EVENT,
+      payload: {
+        action: 'table_create',
+        payload: { id: trashEntry.resource_id },
+      },
+    } as Parameters<typeof NocoSocket.broadcastEvent>[1]);
+
     return true;
   }
 
@@ -332,7 +345,7 @@ export class BaseTrashService implements OnModuleInit {
     // Check if parent table is trashed
     if (trashEntry.parent_id) {
       const parentTable = await Model.get(context, trashEntry.parent_id, true);
-      if (parentTable && (parentTable as any).deleted) {
+      if (parentTable && parentTable.deleted) {
         NcError.get(context).parentInTrash('table');
       }
     }
@@ -384,33 +397,27 @@ export class BaseTrashService implements OnModuleInit {
     });
 
     // Broadcast realtime — use column_add since the field is back
-    NocoSocket.broadcastEvent(
-      context,
-      {
-        event: EventType.META_EVENT,
+    NocoSocket.broadcastEvent(context, {
+      event: EventType.META_EVENT,
+      payload: {
+        action: 'column_add',
         payload: {
-          action: 'column_add',
-          payload: {
-            table: { id: trashEntry.parent_id },
-          },
-        } as Record<string, unknown>,
-      } as Parameters<typeof NocoSocket.broadcastEvent>[1],
-    );
+          table: { id: trashEntry.parent_id },
+        },
+      } as Record<string, unknown>,
+    } as Parameters<typeof NocoSocket.broadcastEvent>[1]);
 
     // Also broadcast for related tables if link cascade was restored
     const relatedItems = trashEntry.getRelatedItems();
     if (relatedItems?.columns?.length) {
       for (const item of relatedItems.columns) {
-        NocoSocket.broadcastEvent(
-          context,
-          {
-            event: EventType.META_EVENT,
-            payload: {
-              action: 'column_add',
-              payload: { table: { id: item.table_id } },
-            } as Record<string, unknown>,
-          } as Parameters<typeof NocoSocket.broadcastEvent>[1],
-        );
+        NocoSocket.broadcastEvent(context, {
+          event: EventType.META_EVENT,
+          payload: {
+            action: 'column_add',
+            payload: { table: { id: item.table_id } },
+          } as Record<string, unknown>,
+        } as Parameters<typeof NocoSocket.broadcastEvent>[1]);
       }
     }
 
@@ -510,10 +517,7 @@ export class BaseTrashService implements OnModuleInit {
       req: NcRequest;
     },
   ) {
-    const col = await Column.get(
-      context,
-      { colId: param.columnId },
-    );
+    const col = await Column.get(context, { colId: param.columnId });
     if (!col) {
       NcError.get(context).fieldNotFound(param.columnId);
     }
@@ -525,7 +529,8 @@ export class BaseTrashService implements OnModuleInit {
     const cleanupDueAt = new Date(deletedAt);
     cleanupDueAt.setDate(cleanupDueAt.getDate() + retentionDays);
 
-    let relatedItems: Awaited<ReturnType<typeof cascadeLinkFieldOnTrash>> = null;
+    let relatedItems: Awaited<ReturnType<typeof cascadeLinkFieldOnTrash>> =
+      null;
 
     const ncMeta = await (Noco.ncMeta as MetaService).startTransaction();
 
@@ -549,11 +554,7 @@ export class BaseTrashService implements OnModuleInit {
 
       // If link field, cascade to reverse column
       if (isLinksOrLTAR(col)) {
-        relatedItems = await cascadeLinkFieldOnTrash(
-          context,
-          col.id,
-          ncMeta,
-        );
+        relatedItems = await cascadeLinkFieldOnTrash(context, col.id, ncMeta);
       }
 
       await BaseTrash.insert(
@@ -584,30 +585,24 @@ export class BaseTrashService implements OnModuleInit {
     }
 
     // Broadcast realtime so other clients update field list
-    NocoSocket.broadcastEvent(
-      context,
-      {
-        event: EventType.META_EVENT,
-        payload: {
-          action: 'column_delete',
-          payload: { table, column: col },
-        } as Record<string, unknown>,
-      } as Parameters<typeof NocoSocket.broadcastEvent>[1],
-    );
+    NocoSocket.broadcastEvent(context, {
+      event: EventType.META_EVENT,
+      payload: {
+        action: 'column_delete',
+        payload: { table, column: col },
+      } as Record<string, unknown>,
+    } as Parameters<typeof NocoSocket.broadcastEvent>[1]);
 
     // Also broadcast for the related table if link cascade happened
     if (relatedItems?.columns?.length) {
       for (const item of relatedItems.columns) {
-        NocoSocket.broadcastEvent(
-          context,
-          {
-            event: EventType.META_EVENT,
-            payload: {
-              action: 'column_delete',
-              payload: { table: { id: item.table_id } },
-            } as Record<string, unknown>,
-          } as Parameters<typeof NocoSocket.broadcastEvent>[1],
-        );
+        NocoSocket.broadcastEvent(context, {
+          event: EventType.META_EVENT,
+          payload: {
+            action: 'column_delete',
+            payload: { table: { id: item.table_id } },
+          } as Record<string, unknown>,
+        } as Parameters<typeof NocoSocket.broadcastEvent>[1]);
       }
     }
 
@@ -920,6 +915,8 @@ export class BaseTrashService implements OnModuleInit {
       limit: 1000,
     });
 
+    let failedCount = 0;
+
     for (const entry of allTrash) {
       try {
         await this.permanentDelete(context, {
@@ -928,6 +925,7 @@ export class BaseTrashService implements OnModuleInit {
           req: param.req,
         });
       } catch (e) {
+        failedCount++;
         this.logger.error(
           `Failed to permanently delete trash entry ${entry.id}: ${e.message}`,
           e.stack,
@@ -935,6 +933,6 @@ export class BaseTrashService implements OnModuleInit {
       }
     }
 
-    return true;
+    return { total: allTrash.length, failed: failedCount };
   }
 }

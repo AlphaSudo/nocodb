@@ -1,10 +1,10 @@
 import { isLinksOrLTAR, isMMOrMMLike, RelationTypes } from 'nocodb-sdk';
 import type { NcContext } from '~/interface/config';
+import type BaseTrash from '~/models/BaseTrash';
 import Column from '~/models/Column';
 import Model from '~/models/Model';
 import View from '~/models/View';
 import Base from '~/models/Base';
-import BaseTrash from '~/models/BaseTrash';
 import { CacheDelDirection, CacheScope, MetaTable } from '~/utils/globals';
 import NocoCache from '~/cache/NocoCache';
 import Noco from '~/Noco';
@@ -56,16 +56,11 @@ export async function cascadeLinksOnTrash(
     if (!col || col.fk_model_id === tableId) continue;
 
     // Skip already deleted columns
-    if ((col as any).deleted) continue;
+    if (col.deleted) continue;
 
     // Skip if the column's table is also trashed
-    const colTable = await Model.get(
-      context,
-      col.fk_model_id,
-      true,
-      ncMeta,
-    );
-    if (!colTable || (colTable as any).deleted) continue;
+    const colTable = await Model.get(context, col.fk_model_id, true, ncMeta);
+    if (!colTable || colTable.deleted) continue;
 
     // Soft-delete the reverse link column + evict from cache
     await ncMeta.metaUpdate(
@@ -91,7 +86,11 @@ export async function cascadeLinksOnTrash(
 
     // Clear query caches on the affected table (same pattern as normal column delete)
     await View.clearSingleQueryCache(
-      { ...context, workspace_id: colTable.fk_workspace_id, base_id: colTable.base_id },
+      {
+        ...context,
+        workspace_id: colTable.fk_workspace_id,
+        base_id: colTable.base_id,
+      },
       col.fk_model_id,
       null,
       ncMeta,
@@ -160,7 +159,11 @@ export async function restoreCascadedLinks(
     // Clear query caches on the affected table (same pattern as normal column delete)
     if (colTable) {
       await View.clearSingleQueryCache(
-        { ...context, workspace_id: colTable.fk_workspace_id, base_id: colTable.base_id },
+        {
+          ...context,
+          workspace_id: colTable.fk_workspace_id,
+          base_id: colTable.base_id,
+        },
         item.table_id,
         null,
         ncMeta,
@@ -249,12 +252,7 @@ async function restoreDeferredLinks(
     );
 
     // Clear query caches on the restored table
-    await View.clearSingleQueryCache(
-      context,
-      restoredTableId,
-      null,
-      ncMeta,
-    );
+    await View.clearSingleQueryCache(context, restoredTableId, null, ncMeta);
   }
 }
 
@@ -291,7 +289,11 @@ export async function cascadeLinkFieldOnTrash(
   if (!relatedTable) return null;
 
   const relatedCols = await relatedTable.getColumns(
-    { ...context, workspace_id: relatedTable.fk_workspace_id, base_id: relatedTable.base_id },
+    {
+      ...context,
+      workspace_id: relatedTable.fk_workspace_id,
+      base_id: relatedTable.base_id,
+    },
     ncMeta,
     undefined,
     true,
@@ -306,7 +308,11 @@ export async function cascadeLinkFieldOnTrash(
     if (c.id === columnId) continue;
 
     const revOpt = await c.getColOptions<any>(
-      { ...context, workspace_id: relatedTable.fk_workspace_id, base_id: relatedTable.base_id },
+      {
+        ...context,
+        workspace_id: relatedTable.fk_workspace_id,
+        base_id: relatedTable.base_id,
+      },
       ncMeta,
     );
     if (!revOpt) continue;
@@ -318,7 +324,7 @@ export async function cascadeLinkFieldOnTrash(
     }
   }
 
-  if (!reverseCol || (reverseCol as any).deleted) return null;
+  if (!reverseCol || reverseCol.deleted) return null;
 
   // Soft-delete the reverse column + update cache
   await ncMeta.metaUpdate(
@@ -352,7 +358,11 @@ export async function cascadeLinkFieldOnTrash(
   // Clear query caches on the related table (same pattern as normal column delete)
   if (revTable) {
     await View.clearSingleQueryCache(
-      { ...context, workspace_id: revTable.fk_workspace_id, base_id: revTable.base_id },
+      {
+        ...context,
+        workspace_id: revTable.fk_workspace_id,
+        base_id: revTable.base_id,
+      },
       reverseCol.fk_model_id,
       null,
       ncMeta,
@@ -391,10 +401,8 @@ function matchReverseColumn(
       candidate.fk_parent_column_id === original.fk_child_column_id &&
       candidate.fk_child_column_id === original.fk_parent_column_id &&
       candidate.fk_mm_model_id === original.fk_mm_model_id &&
-      candidate.fk_mm_parent_column_id ===
-        original.fk_mm_child_column_id &&
-      candidate.fk_mm_child_column_id ===
-        original.fk_mm_parent_column_id
+      candidate.fk_mm_parent_column_id === original.fk_mm_child_column_id &&
+      candidate.fk_mm_child_column_id === original.fk_mm_parent_column_id
     );
   }
 
@@ -577,11 +585,20 @@ async function populatePlaceholderValues(
   if (!colOpt) return;
 
   // Get the related table and its primary value column
-  const relatedTable = await Model.get(context, colOpt.fk_related_model_id, true, ncMeta);
+  const relatedTable = await Model.get(
+    context,
+    colOpt.fk_related_model_id,
+    true,
+    ncMeta,
+  );
   if (!relatedTable) return;
 
   await relatedTable.getColumns(
-    { ...context, workspace_id: relatedTable.fk_workspace_id, base_id: relatedTable.base_id },
+    {
+      ...context,
+      workspace_id: relatedTable.fk_workspace_id,
+      base_id: relatedTable.base_id,
+    },
     ncMeta,
     undefined,
     true,
@@ -592,18 +609,19 @@ async function populatePlaceholderValues(
   if (!pvCol) return;
 
   // Get a BaseModelSQL instance for proper schema-prefixed table paths
-  const NcConnectionMgrv2 = (await import('~/utils/common/NcConnectionMgrv2')).default;
+  const NcConnectionMgrv2 = (await import('~/utils/common/NcConnectionMgrv2'))
+    .default;
   const dbDriver = await NcConnectionMgrv2.get(source);
   if (!dbDriver) return;
 
   // Get schema prefix from source config (PG uses schema.table_name)
-  const schema = (source.getConfig?.()?.schema || source.getConfig?.()?.searchPath?.[0]) as string | undefined;
+  const schema = (source.getConfig?.()?.schema ||
+    source.getConfig?.()?.searchPath?.[0]) as string | undefined;
   const tn = (name: string) => (schema ? `${schema}.${name}` : name);
 
   const sourceTableName = tn(table.table_name);
   const relatedTableName = tn(relatedTable.table_name);
   const pvColumnName = pvCol.column_name;
-
 
   // Build the subquery based on link type
   const isMMLike = isMMOrMMLike({ ...originalCol, colOptions: colOpt });
@@ -613,20 +631,37 @@ async function populatePlaceholderValues(
 
   if (isMMLike && colOpt.fk_mm_model_id) {
     // MM-like: join via junction table
-    const junctionTable = await Model.get(context, colOpt.fk_mm_model_id, true, ncMeta);
+    const junctionTable = await Model.get(
+      context,
+      colOpt.fk_mm_model_id,
+      true,
+      ncMeta,
+    );
     if (!junctionTable) return;
 
     const mmChildCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_mm_child_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_mm_child_column_id,
     );
     const mmParentCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_mm_parent_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_mm_parent_column_id,
     );
     const childCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_child_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_child_column_id,
     );
     const parentCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_parent_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_parent_column_id,
     );
 
     if (!mmChildCol || !mmParentCol || !childCol || !parentCol) return;
@@ -645,10 +680,16 @@ async function populatePlaceholderValues(
   } else if (colOpt.type === 'hm') {
     // HM: related table has FK pointing to source
     const childCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_child_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_child_column_id,
     );
     const parentCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_parent_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_parent_column_id,
     );
     if (!childCol || !parentCol) return;
 
@@ -659,10 +700,16 @@ async function populatePlaceholderValues(
   } else if (colOpt.type === 'bt' || colOpt.type === 'oo') {
     // BT/OO: source table has FK → single related PV per row
     const childCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_child_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_child_column_id,
     );
     const parentCol = await ncMeta.metaGet2(
-      context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_parent_column_id,
+      context.workspace_id,
+      context.base_id,
+      MetaTable.COLUMNS,
+      colOpt.fk_parent_column_id,
     );
     if (!childCol || !parentCol) return;
 
@@ -713,7 +760,10 @@ async function populatePlaceholderValues(
 
   // Get the source table's PK column (the one matching fk_child_column_id)
   const childCol = await ncMeta.metaGet2(
-    context.workspace_id, context.base_id, MetaTable.COLUMNS, colOpt.fk_child_column_id,
+    context.workspace_id,
+    context.base_id,
+    MetaTable.COLUMNS,
+    colOpt.fk_child_column_id,
   );
   if (!childCol) return;
 
@@ -749,10 +799,19 @@ async function dropPlaceholderColumn(
       const source = base?.sources?.find((s) => s.id === table.source_id);
 
       if (source) {
-        const tableModel = await Model.get(context, item.table_id, true, ncMeta);
+        const tableModel = await Model.get(
+          context,
+          item.table_id,
+          true,
+          ncMeta,
+        );
         if (tableModel) {
           await tableModel.getColumns(
-            { ...context, workspace_id: tableModel.fk_workspace_id, base_id: tableModel.base_id },
+            {
+              ...context,
+              workspace_id: tableModel.fk_workspace_id,
+              base_id: tableModel.base_id,
+            },
             ncMeta,
             undefined,
             true,
@@ -773,7 +832,10 @@ async function dropPlaceholderColumn(
               cn: c.column_name,
             })),
             columns: tableModel.columns.map((c) => {
-              if (c.id === item.placeholder_id || c.column_name === phMeta.column_name) {
+              if (
+                c.id === item.placeholder_id ||
+                c.column_name === phMeta.column_name
+              ) {
                 return {
                   ...c,
                   cn: c.column_name,

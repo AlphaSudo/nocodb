@@ -3712,6 +3712,7 @@
   },
   "trash": {
     "autoExpiry": "Items are automatically deleted after the retention period",
-    "confirmEmpty": "All items in trash will be permanently deleted. This cannot be undone."
+    "confirmEmpty": "All items in trash will be permanently deleted. This cannot be undone.",
+    "confirmPermanentDelete": "{name} will be permanently deleted. This cannot be undone."
   }
 }

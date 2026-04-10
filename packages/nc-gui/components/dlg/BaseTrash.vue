@@ -57,7 +57,7 @@ function resourceTypeLabel(type?: string) {
 function handlePermanentDelete(trashId: string, name?: string) {
   showWarningModal({
     title: t('general.permanentDelete'),
-    content: `${name || t('general.item')} will be permanently deleted. This cannot be undone.`,
+    content: t('trash.confirmPermanentDelete', { name: name || t('general.item') }),
     okCallback: async () => {
       await permanentDeleteItem(trashId)
     },

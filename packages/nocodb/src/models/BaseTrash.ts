@@ -276,11 +276,9 @@ export default class BaseTrash implements BaseTrashType {
       throw new Error(`Unsupported DB client: ${client}`);
     }
 
-    await query
-      .where('fk_workspace_id', workspaceId)
-      .update({
-        cleanup_due_at: ncMeta.knexConnection.raw(dateExpr),
-      });
+    await query.where('fk_workspace_id', workspaceId).update({
+      cleanup_due_at: ncMeta.knexConnection.raw(dateExpr),
+    });
   }
 
   public getRelatedItems(): {

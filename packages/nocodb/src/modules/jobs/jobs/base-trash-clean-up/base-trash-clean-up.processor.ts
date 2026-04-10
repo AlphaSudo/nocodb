@@ -43,7 +43,7 @@ export class BaseTrashCleanUpProcessor {
             trashId: entry.id,
             user: NOCO_SERVICE_USERS[ServiceUserType.TRASH_CLEANUP_USER],
             req: {
-              user: NOCO_SERVICE_USERS[ServiceUserType.TRASH_CLEANUP_USER]
+              user: NOCO_SERVICE_USERS[ServiceUserType.TRASH_CLEANUP_USER],
             } as NcRequest,
           });
 

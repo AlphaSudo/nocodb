@@ -202,11 +202,9 @@ export default class Extension {
       { deleted },
       extensionId,
     );
-    await NocoCache.update(
-      context,
-      `${CacheScope.EXTENSION}:${extensionId}`,
-      { deleted },
-    );
+    await NocoCache.update(context, `${CacheScope.EXTENSION}:${extensionId}`, {
+      deleted,
+    });
   }
 
   static async delete(

@@ -125,6 +125,7 @@ export default class Column<T = any> implements ColumnType {
 
   public asId?: string;
 
+  public deleted?: boolean;
   public readonly?: boolean;
 
   // we create custom index when custom link created using the column
@@ -682,7 +683,9 @@ export default class Column<T = any> implements ColumnType {
 
   @NcCache({
     key: (args) =>
-      `${args[1].fk_model_id}:${args[1].fk_default_view_id ?? 'default'}:${args[1].includeDeleted ? 'd' : ''}`,
+      `${args[1].fk_model_id}:${args[1].fk_default_view_id ?? 'default'}:${
+        args[1].includeDeleted ? 'd' : ''
+      }`,
   })
   public static async list(
     context: NcContext,
