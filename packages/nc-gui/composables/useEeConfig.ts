@@ -271,6 +271,10 @@ export const useEeConfig = createSharedComposable(() => {
 
   const showUpgradeToUseScim = (..._args: any[]) => {}
 
+  const blockTrashSettings = computed(() => true)
+
+  const showUpgradeToUseTrashSettings = (..._args: any[]) => {}
+
   return {
     calculatePrice,
     getLimit,
@@ -400,5 +404,7 @@ export const useEeConfig = createSharedComposable(() => {
     showUpgradeToUseSSO,
     blockScim,
     showUpgradeToUseScim,
+    blockTrashSettings,
+    showUpgradeToUseTrashSettings,
   }
 })
