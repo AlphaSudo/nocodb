@@ -31,30 +31,11 @@ jobs:
         with:
           node-version: 22
 
-      - name: Start NocoDB stack
-        run: docker compose up -d
-
-      - name: Wait for NocoDB health
-        run: |
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:8080/ >/dev/null 2>&1; then
-              echo "NocoDB is ready"
-              break
-            fi
-            echo "Waiting... ($i)"
-            sleep 3
-          done
-
-      - name: Seed admin user
-        run: |
-          chmod +x zerodast/seed.sh
-          bash zerodast/seed.sh http://localhost:8080
-
       - name: Run ZeroDAST nightly scan
         env:
           ZERODAST_MODE: nightly
         run: |
-          chmod +x zerodast/run-scan.sh
+          chmod +x zerodast/run-scan.sh zerodast/seed.sh
           zerodast/run-scan.sh
 
       - name: Upload ZeroDAST report

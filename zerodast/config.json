@@ -16,7 +16,8 @@
       "upCommand": "docker compose up -d",
       "downCommand": "docker compose down -v --remove-orphans",
       "networkName": "nocodb_default",
-      "appHost": "nocodb"
+      "appHost": "nocodb",
+      "seedCommand": "bash zerodast/seed.sh http://localhost:8080"
     }
   },
   "auth": {
