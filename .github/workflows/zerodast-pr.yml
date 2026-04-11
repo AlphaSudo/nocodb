@@ -1,0 +1,76 @@
+name: ZeroDAST PR
+
+on:
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zerodast-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Start NocoDB stack
+        run: docker compose up -d
+
+      - name: Wait for NocoDB health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/ >/dev/null 2>&1; then
+              echo "NocoDB is ready"
+              break
+            fi
+            echo "Waiting... ($i)"
+            sleep 3
+          done
+
+      - name: Seed admin user
+        run: |
+          chmod +x zerodast/seed.sh
+          bash zerodast/seed.sh http://localhost:8080
+
+      - name: Run ZeroDAST PR scan
+        env:
+          ZERODAST_MODE: pr
+        run: |
+          chmod +x zerodast/run-scan.sh
+          zerodast/run-scan.sh
+
+      - name: Upload ZeroDAST report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerodast-pr-report
+          path: zerodast/reports
+          if-no-files-found: warn
+
+      - name: Write summary
+        if: always()
+        run: |
+          for f in zerodast/reports/summary.md zerodast/reports/operational-reliability.md zerodast/reports/result-state.md zerodast/reports/api-inventory.md; do
+            if [ -f "$f" ]; then
+              cat "$f" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ ! -f zerodast/reports/summary.md ]; then
+            echo 'ZeroDAST summary not produced.' >> "$GITHUB_STEP_SUMMARY"
+          fi
